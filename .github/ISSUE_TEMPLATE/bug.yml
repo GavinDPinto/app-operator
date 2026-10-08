@@ -1,0 +1,30 @@
+name: Bug
+description: Something isn't working the way it should
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Include the exact error message or log output.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What I expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. kubectl apply -f ...
+        2. ...
+  - type: textarea
+    id: tried
+    attributes:
+      label: What I've tried
+      description: Keep adding comments as you investigate. This issue becomes the bug's story.

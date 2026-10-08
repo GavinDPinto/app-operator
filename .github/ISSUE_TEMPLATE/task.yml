@@ -1,0 +1,21 @@
+name: Task
+description: A step on the roadmap or a piece of work to do
+labels: ["task"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be true when this is done?
+    validations:
+      required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      placeholder: "- [ ] ..."
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes and links
+      description: Docs to read, related issues, open questions.
