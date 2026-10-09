@@ -1,4 +1,4 @@
-# Week WW, YYYY (Phase N)
+# Week N (Mon DD – Mon DD, Phase N)
 
 **Hours this week:** 
 
