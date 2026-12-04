@@ -10,7 +10,7 @@ Closes #
 
 ## How
 
-The approach, and anything non-obvious about it. Link an ADR if a real decision was made.
+The approach, and anything non-obvious about it.
 
 ## Testing
 
@@ -20,5 +20,4 @@ How you checked it works (unit tests, `envtest`, manual steps against the kind c
 
 - [ ] I can explain every line in this diff
 - [ ] Tests added or updated
-- [ ] Docs, README, or ADR updated if needed
-- [ ] Journal entry for this week mentions it
+- [ ] README updated if needed

@@ -40,14 +40,9 @@ Each phase is a GitHub milestone, and each step in it is an issue.
 | 5. Production-grade | Terraform cluster, CI/CD, Helm, metrics | 2 | Not started |
 | 6. Break it and write it up | Chaos testing, postmortems, final docs | 1 | Not started |
 
-## How this project is documented
+## How this project is tracked
 
-| Where | What |
-| --- | --- |
-| [`docs/decisions/`](docs/decisions/) | Architecture decision records: what I chose, what I rejected, and why |
-| [`docs/journal/`](docs/journal/) | Weekly notes on what I built, learned, and got stuck on |
-| [`docs/postmortems/`](docs/postmortems/) | Write-ups of real failures and how I fixed them |
-| Issues and PRs | Every change lands through a PR that explains what changed and why |
+Each step is a GitHub issue, grouped into milestones by phase. Every change lands through a PR that explains what changed and why.
 
 ## Getting started
 
