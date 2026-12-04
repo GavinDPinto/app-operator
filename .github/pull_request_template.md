@@ -18,6 +18,5 @@ How you checked it works (unit tests, `envtest`, manual steps against the kind c
 
 ## Checklist
 
-- [ ] I can explain every line in this diff
 - [ ] Tests added or updated
-- [ ] README updated if needed
+- [ ] README and docs updated if needed
