@@ -14,7 +14,20 @@ spec:
     singular: app
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .spec.image
+      name: Image
+      type: string
+    - jsonPath: .spec.replicas
+      name: Replicas
+      type: integer
+    - jsonPath: .status.readyReplicas
+      name: Ready
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         description: App is the Schema for the apps API
@@ -39,10 +52,27 @@ spec:
           spec:
             description: spec defines the desired state of App
             properties:
-              foo:
-                description: foo is an example field of App. Edit app_types.go to
-                  remove/update
+              image:
+                description: image is the container image to run, e.g. "hello-web:v2".
+                minLength: 1
                 type: string
+              port:
+                default: 8080
+                description: port is the port the app listens on inside the container.
+                format: int32
+                maximum: 65535
+                minimum: 1
+                type: integer
+              replicas:
+                default: 1
+                description: |-
+                  replicas is how many copies of the app to run.
+                  0 is allowed and pauses the app without deleting it.
+                format: int32
+                minimum: 0
+                type: integer
+            required:
+            - image
             type: object
           status:
             description: status defines the observed state of App
@@ -116,6 +146,13 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              readyReplicas:
+                description: readyReplicas is how many pods are running and ready.
+                format: int32
+                type: integer
+              url:
+                description: url is where the app can be reached from inside the cluster.
+                type: string
             type: object
         required:
         - spec

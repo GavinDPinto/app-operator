@@ -6,4 +6,6 @@ metadata:
     app.kubernetes.io/managed-by: kustomize
   name: app-sample
 spec:
-  # TODO(user): Add fields here
+  image: hello-web:v2
+  replicas: 2
+  port: 8080
