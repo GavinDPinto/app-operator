@@ -2,9 +2,11 @@ package controller
 
 import (
 	"context"
+	"fmt"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -82,6 +84,19 @@ func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 		log.Info("created Service", "name", desiredSvc.Name, "namespace", desiredSvc.Namespace)
 	} else if err != nil {
 		return ctrl.Result{}, err
+	}
+
+	// 7. Report status back on the App.
+	newStatus := app.Status.DeepCopy()
+	newStatus.ReadyReplicas = existingDeployment.Status.ReadyReplicas
+	newStatus.URL = fmt.Sprintf("http://%s.%s.svc.cluster.local", desiredSvc.Name, desiredSvc.Namespace)
+
+	if !equality.Semantic.DeepEqual(app.Status, *newStatus) {
+		app.Status = *newStatus
+		if err := r.Status().Update(ctx, &app); err != nil {
+			return ctrl.Result{}, err
+		}
+		log.Info("updated status", "readyReplicas", newStatus.ReadyReplicas)
 	}
 
 	return ctrl.Result{}, nil
