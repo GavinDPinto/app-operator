@@ -13,6 +13,7 @@ import (
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	platformv1alpha1 "github.com/GavinDPinto/app-operator/api/v1alpha1"
@@ -54,6 +55,9 @@ func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 
 	// 4. If it doesn't exist, create it.
 	if apierrors.IsNotFound(err) {
+		if err := controllerutil.SetControllerReference(&app, desiredDeployment, r.Scheme); err != nil {
+			return ctrl.Result{}, err
+		}
 		if err := r.Create(ctx, desiredDeployment); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -69,6 +73,9 @@ func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	var existingSvc corev1.Service
 	err = r.Get(ctx, client.ObjectKeyFromObject(desiredSvc), &existingSvc)
 	if apierrors.IsNotFound(err) {
+		if err := controllerutil.SetControllerReference(&app, desiredSvc, r.Scheme); err != nil {
+			return ctrl.Result{}, err
+		}
 		if err := r.Create(ctx, desiredSvc); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -145,6 +152,8 @@ func serviceForApp(app *platformv1alpha1.App) *corev1.Service {
 func (r *AppReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&platformv1alpha1.App{}).
+		Owns(&appsv1.Deployment{}).
+		Owns(&corev1.Service{}).
 		Named("app").
 		Complete(r)
 }
