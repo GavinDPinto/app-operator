@@ -5,6 +5,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -66,8 +67,15 @@ var _ = Describe("App Controller", func() {
 				NamespacedName: typeNamespacedName,
 			})
 			Expect(err).NotTo(HaveOccurred())
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
+			By("checking that a Deployment was created from the App")
+			var dep appsv1.Deployment
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &dep)).To(Succeed())
+
+			containers := dep.Spec.Template.Spec.Containers
+			Expect(containers).To(HaveLen(1))
+			Expect(containers[0].Image).To(Equal("hello-web:v2"))
+			Expect(containers[0].Ports[0].ContainerPort).To(Equal(int32(8080)))
+			Expect(*dep.Spec.Replicas).To(Equal(int32(1)))
 		})
 	})
 })
