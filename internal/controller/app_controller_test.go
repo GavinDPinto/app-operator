@@ -77,6 +77,9 @@ var _ = Describe("App Controller", func() {
 			Expect(containers[0].Image).To(Equal("hello-web:v2"))
 			Expect(containers[0].Ports[0].ContainerPort).To(Equal(int32(8080)))
 			Expect(*dep.Spec.Replicas).To(Equal(int32(1)))
+			Expect(dep.OwnerReferences).To(HaveLen(1))
+			Expect(dep.OwnerReferences[0].Kind).To(Equal("App"))
+			Expect(*dep.OwnerReferences[0].Controller).To(BeTrue())
 
 			By("checking that a Service was created for the App")
 			var svc corev1.Service
@@ -85,6 +88,9 @@ var _ = Describe("App Controller", func() {
 			Expect(svc.Spec.Ports).To(HaveLen(1))
 			Expect(svc.Spec.Ports[0].Port).To(Equal(int32(80)))
 			Expect(svc.Spec.Ports[0].TargetPort.IntValue()).To(Equal(8080))
+			Expect(svc.OwnerReferences).To(HaveLen(1))
+			Expect(svc.OwnerReferences[0].Kind).To(Equal("App"))
+			Expect(*svc.OwnerReferences[0].Controller).To(BeTrue())
 		})
 	})
 })
