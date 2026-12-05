@@ -9,6 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -27,6 +28,7 @@ type AppReconciler struct {
 // +kubebuilder:rbac:groups=platform.gavinpinto.ca,resources=apps/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=platform.gavinpinto.ca,resources=apps/finalizers,verbs=update
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -41,37 +43,53 @@ func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	}
 
 	// 2. Build the desired Deployment
-	desired := deploymentForApp(&app)
+	desiredDeployment := deploymentForApp(&app)
 
 	// 3. Look for the Deployment that EXISTS.
-	var existing appsv1.Deployment
+	var existingDeployment appsv1.Deployment
 	err := r.Get(ctx, types.NamespacedName{
-		Name:      desired.Name,
-		Namespace: desired.Namespace,
-	}, &existing)
+		Name:      desiredDeployment.Name,
+		Namespace: desiredDeployment.Namespace,
+	}, &existingDeployment)
 
 	// 4. If it doesn't exist, create it.
 	if apierrors.IsNotFound(err) {
-		if err := r.Create(ctx, desired); err != nil {
+		if err := r.Create(ctx, desiredDeployment); err != nil {
 			return ctrl.Result{}, err
 		}
-		log.Info("created Deployment", "name", desired.Name, "namespace", desired.Namespace)
-		return ctrl.Result{}, nil
-	}
-	if err != nil {
+		log.Info("created Deployment", "name", desiredDeployment.Name, "namespace", desiredDeployment.Namespace)
+	} else if err != nil {
 		return ctrl.Result{}, err
 	}
 
 	// 5. If it exists, do nothing for now (#23 handles updates).
 
+	// 6. Make sure the Service exists.
+	desiredSvc := serviceForApp(&app)
+	var existingSvc corev1.Service
+	err = r.Get(ctx, client.ObjectKeyFromObject(desiredSvc), &existingSvc)
+	if apierrors.IsNotFound(err) {
+		if err := r.Create(ctx, desiredSvc); err != nil {
+			return ctrl.Result{}, err
+		}
+		log.Info("created Service", "name", desiredSvc.Name, "namespace", desiredSvc.Namespace)
+	} else if err != nil {
+		return ctrl.Result{}, err
+	}
+
 	return ctrl.Result{}, nil
+}
+
+// labelsForApp returns the labels that tie an App's pods and Service together.
+func labelsForApp(app *platformv1alpha1.App) map[string]string {
+	return map[string]string{
+		"app.kubernetes.io/name": app.Name,
+	}
 }
 
 // deploymentForApp builds the Deployment we want for this App.
 func deploymentForApp(app *platformv1alpha1.App) *appsv1.Deployment {
-	labels := map[string]string{
-		"app.kubernetes.io/name": app.Name,
-	}
+	labels := labelsForApp(app)
 
 	return &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
@@ -98,6 +116,27 @@ func deploymentForApp(app *platformv1alpha1.App) *appsv1.Deployment {
 					}},
 				},
 			},
+		},
+	}
+}
+
+// serviceForApp builds the Service we want this for this App.
+func serviceForApp(app *platformv1alpha1.App) *corev1.Service {
+	labels := labelsForApp(app)
+
+	return &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      app.Name,
+			Namespace: app.Namespace,
+			Labels:    labels,
+		},
+		Spec: corev1.ServiceSpec{
+			Selector: labels,
+			Ports: []corev1.ServicePort{{
+				Name:       "http",
+				Port:       80,
+				TargetPort: intstr.FromInt32(ptr.Deref(app.Spec.Port, 8080)),
+			}},
 		},
 	}
 }
