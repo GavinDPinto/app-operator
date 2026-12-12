@@ -91,6 +91,12 @@ var _ = Describe("App Controller", func() {
 			Expect(svc.OwnerReferences).To(HaveLen(1))
 			Expect(svc.OwnerReferences[0].Kind).To(Equal("App"))
 			Expect(*svc.OwnerReferences[0].Controller).To(BeTrue())
+
+			By("checking the App's status")
+			var updated platformv1alpha1.App
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &updated)).To(Succeed())
+			Expect(updated.Status.URL).To(Equal("http://test-resource.default.svc.cluster.local"))
+			Expect(updated.Status.ReadyReplicas).To(Equal(int32(0)))
 		})
 	})
 })
