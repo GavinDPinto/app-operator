@@ -66,9 +66,13 @@ func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 		log.Info("created Deployment", "name", desiredDeployment.Name, "namespace", desiredDeployment.Namespace)
 	} else if err != nil {
 		return ctrl.Result{}, err
+	} else if syncDeployment(&existingDeployment, desiredDeployment) {
+		// 5. It exists but didn't match the App, so save the changes.
+		if err := r.Update(ctx, &existingDeployment); err != nil {
+			return ctrl.Result{}, err
+		}
+		log.Info("Updated Deployment", "deployment", existingDeployment.Name)
 	}
-
-	// 5. If it exists, do nothing for now (#23 handles updates).
 
 	// 6. Make sure the Service exists.
 	desiredSvc := serviceForApp(&app)
@@ -140,6 +144,17 @@ func deploymentForApp(app *platformv1alpha1.App) *appsv1.Deployment {
 			},
 		},
 	}
+}
+
+// syncDeployment copies the fields the App controls from desired onto existing.
+// It reports whether anything changed.
+func syncDeployment(existing, desired *appsv1.Deployment) bool {
+	before := existing.DeepCopy()
+
+	existing.Spec.Replicas = desired.Spec.Replicas
+	existing.Spec.Template.Spec.Containers[0].Image = desired.Spec.Template.Spec.Containers[0].Image
+
+	return !equality.Semantic.DeepEqual(before.Spec, existing.Spec)
 }
 
 // serviceForApp builds the Service we want this for this App.

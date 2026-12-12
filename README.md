@@ -22,10 +22,10 @@ spec:
 ## Works today
 - Creates a Deployment and Service for each App, and recreates them if they're deleted.
 - Reports status back on the `App`
+- Rolls out changes to `image` and `replicas`
 
 ## Planned
 - Create and maintain Ingress with TLS
-- Roll out changes
 - Repair drift
 
 ## Architecture
