@@ -9,6 +9,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -97,6 +98,20 @@ var _ = Describe("App Controller", func() {
 			Expect(k8sClient.Get(ctx, typeNamespacedName, &updated)).To(Succeed())
 			Expect(updated.Status.URL).To(Equal("http://test-resource.default.svc.cluster.local"))
 			Expect(updated.Status.ReadyReplicas).To(Equal(int32(0)))
+
+			By("changing the App's image and replicas")
+			updated.Spec.Image = "hello-web:v3"
+			updated.Spec.Replicas = ptr.To(int32(3))
+			Expect(k8sClient.Update(ctx, &updated)).To(Succeed())
+
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: typeNamespacedName,
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &dep)).To(Succeed())
+			Expect(dep.Spec.Template.Spec.Containers[0].Image).To(Equal("hello-web:v3"))
+			Expect(*dep.Spec.Replicas).To(Equal(int32(3)))
 		})
 	})
 })
