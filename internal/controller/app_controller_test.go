@@ -9,7 +9,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -101,7 +100,7 @@ var _ = Describe("App Controller", func() {
 
 			By("changing the App's image and replicas")
 			updated.Spec.Image = "hello-web:v3"
-			updated.Spec.Replicas = ptr.To(int32(3))
+			updated.Spec.Replicas = new(int32(3))
 			Expect(k8sClient.Update(ctx, &updated)).To(Succeed())
 
 			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
