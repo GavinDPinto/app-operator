@@ -111,6 +111,50 @@ var _ = Describe("App Controller", func() {
 			Expect(k8sClient.Get(ctx, typeNamespacedName, &dep)).To(Succeed())
 			Expect(dep.Spec.Template.Spec.Containers[0].Image).To(Equal("hello-web:v3"))
 			Expect(*dep.Spec.Replicas).To(Equal(int32(3)))
+
+			By("scaling the Deployment by hand")
+			dep.Spec.Replicas = new(int32(5))
+			Expect(k8sClient.Update(ctx, &dep)).To(Succeed())
+
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: typeNamespacedName,
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			By("checking replicas went back to what the App says")
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &dep)).To(Succeed())
+			Expect(*dep.Spec.Replicas).To(Equal(int32(3)))
+
+			By("breaking the Service selector by hand")
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &svc)).To(Succeed())
+			svc.Spec.Selector = map[string]string{"app.kubernetes.io/name": "wrong"}
+			Expect(k8sClient.Update(ctx, &svc)).To(Succeed())
+
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: typeNamespacedName,
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			By("checking the selector was restored")
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &svc)).To(Succeed())
+			Expect(svc.Spec.Selector).To(Equal(dep.Spec.Template.Labels))
+
+			By("changing the App's port")
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &updated)).To(Succeed())
+			updated.Spec.Port = new(int32(9090))
+			Expect(k8sClient.Update(ctx, &updated)).To(Succeed())
+
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: typeNamespacedName,
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			By("checking the container port and targetPort both moved")
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &dep)).To(Succeed())
+			Expect(dep.Spec.Template.Spec.Containers[0].Ports[0].ContainerPort).To(Equal(int32(9090)))
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &svc)).To(Succeed())
+			Expect(svc.Spec.Ports[0].Port).To(Equal(int32(80)))
+			Expect(svc.Spec.Ports[0].TargetPort.IntValue()).To(Equal(9090))
 		})
 	})
 })

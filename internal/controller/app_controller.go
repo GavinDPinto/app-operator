@@ -39,23 +39,23 @@ type AppReconciler struct {
 func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 
-	// 1. Fetch the App, and stop if it's gone
+	// Fetch the App, and stop if it's gone
 	var app platformv1alpha1.App
 	if err := r.Get(ctx, req.NamespacedName, &app); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	// 2. Build the desired Deployment
+	// Build the desired Deployment
 	desiredDeployment := deploymentForApp(&app)
 
-	// 3. Look for the Deployment that EXISTS.
+	// Look for the Deployment that EXISTS.
 	var existingDeployment appsv1.Deployment
 	err := r.Get(ctx, types.NamespacedName{
 		Name:      desiredDeployment.Name,
 		Namespace: desiredDeployment.Namespace,
 	}, &existingDeployment)
 
-	// 4. If it doesn't exist, create it.
+	// If it doesn't exist, create it.
 	if apierrors.IsNotFound(err) {
 		if err := controllerutil.SetControllerReference(&app, desiredDeployment, r.Scheme); err != nil {
 			return ctrl.Result{}, err
@@ -67,14 +67,14 @@ func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	} else if err != nil {
 		return ctrl.Result{}, err
 	} else if syncDeployment(&existingDeployment, desiredDeployment) {
-		// 5. It exists but didn't match the App, so save the changes.
+		// It exists but didn't match the App, so save the changes.
 		if err := r.Update(ctx, &existingDeployment); err != nil {
 			return ctrl.Result{}, err
 		}
 		log.Info("Updated Deployment", "deployment", existingDeployment.Name)
 	}
 
-	// 6. Make sure the Service exists.
+	// Make sure the Service exists.
 	desiredSvc := serviceForApp(&app)
 	var existingSvc corev1.Service
 	err = r.Get(ctx, client.ObjectKeyFromObject(desiredSvc), &existingSvc)
@@ -88,9 +88,15 @@ func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 		log.Info("created Service", "name", desiredSvc.Name, "namespace", desiredSvc.Namespace)
 	} else if err != nil {
 		return ctrl.Result{}, err
+	} else if syncService(&existingSvc, desiredSvc) {
+		// It exists but didn't match the App, so save the changes.
+		if err := r.Update(ctx, &existingSvc); err != nil {
+			return ctrl.Result{}, err
+		}
+		log.Info("Updated Service", "service", existingSvc.Name)
 	}
 
-	// 7. Report status back on the App.
+	// Report status back on the App.
 	newStatus := app.Status.DeepCopy()
 	newStatus.ReadyReplicas = existingDeployment.Status.ReadyReplicas
 	newStatus.URL = fmt.Sprintf("http://%s.%s.svc.cluster.local", desiredSvc.Name, desiredSvc.Namespace)
@@ -153,6 +159,7 @@ func syncDeployment(existing, desired *appsv1.Deployment) bool {
 
 	existing.Spec.Replicas = desired.Spec.Replicas
 	existing.Spec.Template.Spec.Containers[0].Image = desired.Spec.Template.Spec.Containers[0].Image
+	existing.Spec.Template.Spec.Containers[0].Ports[0].ContainerPort = desired.Spec.Template.Spec.Containers[0].Ports[0].ContainerPort
 
 	return !equality.Semantic.DeepEqual(before.Spec, existing.Spec)
 }
@@ -176,6 +183,17 @@ func serviceForApp(app *platformv1alpha1.App) *corev1.Service {
 			}},
 		},
 	}
+}
+
+// syncService copies the fields the App controls from desired onto existing.
+// It reports whether anything changed.
+func syncService(existing, desired *corev1.Service) bool {
+	before := existing.DeepCopy()
+
+	existing.Spec.Selector = desired.Spec.Selector
+	existing.Spec.Ports[0].TargetPort = desired.Spec.Ports[0].TargetPort
+
+	return !equality.Semantic.DeepEqual(before.Spec, existing.Spec)
 }
 
 // SetupWithManager sets up the controller with the Manager.
