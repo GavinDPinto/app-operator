@@ -7,7 +7,9 @@ import (
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -155,6 +157,56 @@ var _ = Describe("App Controller", func() {
 			Expect(k8sClient.Get(ctx, typeNamespacedName, &svc)).To(Succeed())
 			Expect(svc.Spec.Ports[0].Port).To(Equal(int32(80)))
 			Expect(svc.Spec.Ports[0].TargetPort.IntValue()).To(Equal(9090))
+
+			reconcileOnce := func() {
+				_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
+					NamespacedName: typeNamespacedName,
+				})
+				Expect(err).NotTo(HaveOccurred())
+			}
+			readyCondition := func() *metav1.Condition {
+				var a platformv1alpha1.App
+				Expect(k8sClient.Get(ctx, typeNamespacedName, &a)).To(Succeed())
+				return meta.FindStatusCondition(a.Status.Conditions, "Ready")
+			}
+
+			By("checking Ready is False while no pods are ready")
+			cond := readyCondition()
+			Expect(cond).NotTo(BeNil())
+			Expect(cond.Status).To(Equal(metav1.ConditionFalse))
+			Expect(cond.Reason).To(Equal("ReplicasNotReady"))
+
+			By("faking all pods ready, with no endpoints yet")
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &dep)).To(Succeed())
+			dep.Status.Replicas = 3
+			dep.Status.ReadyReplicas = 3
+			Expect(k8sClient.Status().Update(ctx, &dep)).To(Succeed())
+			reconcileOnce()
+
+			cond = readyCondition()
+			Expect(cond.Status).To(Equal(metav1.ConditionFalse))
+			Expect(cond.Reason).To(Equal("NoReadyEndpoints"))
+
+			By("adding a ready endpoint for the Service")
+			slice := &discoveryv1.EndpointSlice{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      resourceName + "-abc",
+					Namespace: resourceNamespace,
+					Labels:    map[string]string{discoveryv1.LabelServiceName: resourceName},
+				},
+				AddressType: discoveryv1.AddressTypeIPv4,
+				Endpoints: []discoveryv1.Endpoint{{
+					Addresses:  []string{"10.0.0.1"},
+					Conditions: discoveryv1.EndpointConditions{Ready: new(true)},
+				}},
+			}
+			Expect(k8sClient.Create(ctx, slice)).To(Succeed())
+			reconcileOnce()
+
+			cond = readyCondition()
+			Expect(cond.Status).To(Equal(metav1.ConditionTrue))
+			Expect(cond.Reason).To(Equal("AllReplicasReady"))
+			Expect(cond.ObservedGeneration).To(Equal(updated.Generation))
 		})
 	})
 })

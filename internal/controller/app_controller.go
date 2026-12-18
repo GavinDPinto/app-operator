@@ -6,6 +6,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -17,7 +18,9 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	platformv1alpha1 "github.com/GavinDPinto/app-operator/api/v1alpha1"
 )
@@ -33,6 +36,7 @@ type AppReconciler struct {
 // +kubebuilder:rbac:groups=platform.gavinpinto.ca,resources=apps/finalizers,verbs=update
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=get;list;watch
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -101,19 +105,41 @@ func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	newStatus := app.Status.DeepCopy()
 	newStatus.ReadyReplicas = existingDeployment.Status.ReadyReplicas
 	newStatus.URL = fmt.Sprintf("http://%s.%s.svc.cluster.local", desiredSvc.Name, desiredSvc.Namespace)
+
+	var slices discoveryv1.EndpointSliceList
+	if err := r.List(ctx, &slices,
+		client.InNamespace(app.Namespace),
+		client.MatchingLabels{discoveryv1.LabelServiceName: desiredSvc.Name},
+	); err != nil {
+		return ctrl.Result{}, err
+	}
+	readyEndpoints := 0
+	for _, s := range slices.Items {
+		for _, ep := range s.Endpoints {
+			if ptr.Deref(ep.Conditions.Ready, false) {
+				readyEndpoints++
+			}
+		}
+	}
 	want := ptr.Deref(app.Spec.Replicas, 1)
 	cond := metav1.Condition{
 		Type:               "Ready",
 		ObservedGeneration: app.Generation,
 	}
-	if existingDeployment.Status.ReadyReplicas == want {
-		cond.Status = metav1.ConditionTrue
-		cond.Reason = "AllReplicasReady"
-		cond.Message = "All replicas are ready"
-	} else {
+
+	switch {
+	case existingDeployment.Status.ReadyReplicas != want:
 		cond.Status = metav1.ConditionFalse
 		cond.Reason = "ReplicasNotReady"
 		cond.Message = fmt.Sprintf("%d/%d replicas ready", existingDeployment.Status.ReadyReplicas, want)
+	case readyEndpoints == 0:
+		cond.Status = metav1.ConditionFalse
+		cond.Reason = "NoReadyEndpoints"
+		cond.Message = "Service has no ready endpoints"
+	default:
+		cond.Status = metav1.ConditionTrue
+		cond.Reason = "AllReplicasReady"
+		cond.Message = fmt.Sprintf("%d/%d replicas ready and reachable", existingDeployment.Status.ReadyReplicas, want)
 	}
 	meta.SetStatusCondition(&newStatus.Conditions, cond)
 
@@ -218,6 +244,16 @@ func (r *AppReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&platformv1alpha1.App{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
+		Watches(&discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(
+			func(ctx context.Context, obj client.Object) []reconcile.Request {
+				name, ok := obj.GetLabels()[discoveryv1.LabelServiceName]
+				if !ok {
+					return nil
+				}
+				return []reconcile.Request{{NamespacedName: types.NamespacedName{
+					Name: name, Namespace: obj.GetNamespace(),
+				}}}
+			})).
 		Named("app").
 		Complete(r)
 }
