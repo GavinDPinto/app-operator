@@ -143,6 +143,48 @@ func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	}
 	meta.SetStatusCondition(&newStatus.Conditions, cond)
 
+	dep := existingDeployment.Status
+	stuck := false
+	stuckMsg := ""
+	for _, c := range dep.Conditions {
+		if c.Type == appsv1.DeploymentProgressing && c.Status == corev1.ConditionFalse && c.Reason == "ProgressDeadlineExceeded" {
+			stuck = true
+			stuckMsg = c.Message
+		}
+	}
+
+	degraded := metav1.Condition{Type: "Degraded", ObservedGeneration: app.Generation}
+	if stuck {
+		degraded.Status = metav1.ConditionTrue
+		degraded.Reason = "ProgressDeadlineExceeded"
+		degraded.Message = stuckMsg
+	} else {
+		degraded.Status = metav1.ConditionFalse
+		degraded.Reason = "AsExpected"
+		degraded.Message = "No problems found"
+	}
+	meta.SetStatusCondition(&newStatus.Conditions, degraded)
+
+	progressing := metav1.Condition{Type: "Progressing", ObservedGeneration: app.Generation}
+	rollingOut := existingDeployment.Generation != dep.ObservedGeneration ||
+		dep.UpdatedReplicas != want ||
+		dep.ReadyReplicas != want
+	switch {
+	case stuck:
+		progressing.Status = metav1.ConditionFalse
+		progressing.Reason = "ProgressDeadlineExceeded"
+		progressing.Message = "Rollout stopped making progress"
+	case rollingOut:
+		progressing.Status = metav1.ConditionTrue
+		progressing.Reason = "RollingOut"
+		progressing.Message = fmt.Sprintf("%d/%d replicas updated", dep.UpdatedReplicas, want)
+	default:
+		progressing.Status = metav1.ConditionFalse
+		progressing.Reason = "RolloutComplete"
+		progressing.Message = "Deployment is up to date"
+	}
+	meta.SetStatusCondition(&newStatus.Conditions, progressing)
+
 	if !equality.Semantic.DeepEqual(app.Status, *newStatus) {
 		app.Status = *newStatus
 		if err := r.Status().Update(ctx, &app); err != nil {

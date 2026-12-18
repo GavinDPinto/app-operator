@@ -179,7 +179,9 @@ var _ = Describe("App Controller", func() {
 			By("faking all pods ready, with no endpoints yet")
 			Expect(k8sClient.Get(ctx, typeNamespacedName, &dep)).To(Succeed())
 			dep.Status.Replicas = 3
+			dep.Status.UpdatedReplicas = 3
 			dep.Status.ReadyReplicas = 3
+			dep.Status.ObservedGeneration = dep.Generation
 			Expect(k8sClient.Status().Update(ctx, &dep)).To(Succeed())
 			reconcileOnce()
 
@@ -207,6 +209,27 @@ var _ = Describe("App Controller", func() {
 			Expect(cond.Status).To(Equal(metav1.ConditionTrue))
 			Expect(cond.Reason).To(Equal("AllReplicasReady"))
 			Expect(cond.ObservedGeneration).To(Equal(updated.Generation))
+
+			By("checking Progressing and Degraded once the rollout is done")
+			var a platformv1alpha1.App
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &a)).To(Succeed())
+			Expect(meta.FindStatusCondition(a.Status.Conditions, "Progressing").Reason).To(Equal("RolloutComplete"))
+			Expect(meta.IsStatusConditionFalse(a.Status.Conditions, "Degraded")).To(BeTrue())
+
+			By("faking a stuck rollout")
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &dep)).To(Succeed())
+			dep.Status.Conditions = []appsv1.DeploymentCondition{{
+				Type:    appsv1.DeploymentProgressing,
+				Status:  corev1.ConditionFalse,
+				Reason:  "ProgressDeadlineExceeded",
+				Message: "ReplicaSet has timed out progressing",
+			}}
+			Expect(k8sClient.Status().Update(ctx, &dep)).To(Succeed())
+			reconcileOnce()
+
+			Expect(k8sClient.Get(ctx, typeNamespacedName, &a)).To(Succeed())
+			Expect(meta.IsStatusConditionTrue(a.Status.Conditions, "Degraded")).To(BeTrue())
+			Expect(meta.FindStatusCondition(a.Status.Conditions, "Progressing").Reason).To(Equal("ProgressDeadlineExceeded"))
 		})
 	})
 })
