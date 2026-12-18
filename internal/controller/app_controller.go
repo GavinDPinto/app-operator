@@ -8,6 +8,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -100,6 +101,21 @@ func (r *AppReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	newStatus := app.Status.DeepCopy()
 	newStatus.ReadyReplicas = existingDeployment.Status.ReadyReplicas
 	newStatus.URL = fmt.Sprintf("http://%s.%s.svc.cluster.local", desiredSvc.Name, desiredSvc.Namespace)
+	want := ptr.Deref(app.Spec.Replicas, 1)
+	cond := metav1.Condition{
+		Type:               "Ready",
+		ObservedGeneration: app.Generation,
+	}
+	if existingDeployment.Status.ReadyReplicas == want {
+		cond.Status = metav1.ConditionTrue
+		cond.Reason = "AllReplicasReady"
+		cond.Message = "All replicas are ready"
+	} else {
+		cond.Status = metav1.ConditionFalse
+		cond.Reason = "ReplicasNotReady"
+		cond.Message = fmt.Sprintf("%d/%d replicas ready", existingDeployment.Status.ReadyReplicas, want)
+	}
+	meta.SetStatusCondition(&newStatus.Conditions, cond)
 
 	if !equality.Semantic.DeepEqual(app.Status, *newStatus) {
 		app.Status = *newStatus
